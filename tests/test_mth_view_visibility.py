@@ -66,3 +66,63 @@ def test_inline_view_keeps_conversation_body_hidden_through_sync() -> None:
     app.set_shell_view("conversation")
     assert app.conversation_body.visible is True
     assert not _rendered_hidden(app.conversation_body)
+
+
+_CAPABILITY_TAB_BUTTONS = (
+    "term_btn",
+    "jobs_btn",
+    "browser_btn",
+    "forge_btn",
+    "timeline_btn",
+    "inspector_btn",
+)
+
+
+def test_inspector_capability_off_tab_buttons_stay_hidden_in_dom() -> None:
+    """Capability-off inspector tabs must stay hidden after class replaces."""
+    from nicegui_ai.mth.inspector_drawer import MthInspectorDrawer
+    from nicegui_ai.mth.state import MthCapabilities
+
+    drawer = MthInspectorDrawer(capabilities=MthCapabilities())
+    # Twice: the second pass proves same-value visibility survives the
+    # replaces again (no visibility-change event fires to re-add hidden).
+    for _ in range(2):
+        drawer._update_tab_visibility()  # noqa: SLF001
+        for name in _CAPABILITY_TAB_BUTTONS:
+            btn = getattr(drawer, name)
+            assert btn.visible is False, name
+            assert _rendered_hidden(btn), name
+
+    enabled = MthInspectorDrawer(
+        capabilities=MthCapabilities(
+            terminal=True,
+            jobs=True,
+            browser=True,
+            github_forge=True,
+            timeline=True,
+            inspector=True,
+        )
+    )
+    enabled._update_tab_visibility()  # noqa: SLF001
+    for name in _CAPABILITY_TAB_BUTTONS:
+        btn = getattr(enabled, name)
+        assert btn.visible is True, name
+        assert not _rendered_hidden(btn), name
+
+
+def test_composer_recording_state_keeps_unavailable_mic_hidden() -> None:
+    """set_recording must not un-hide the mic when STT is unavailable."""
+    from nicegui_ai.mth.composer import MthComposer
+
+    composer = MthComposer()
+    composer.set_voice_available(False)
+    composer.set_recording(False)
+    assert composer.mic_btn.visible is False
+    assert _rendered_hidden(composer.mic_btn)
+    composer.set_recording(True)
+    assert _rendered_hidden(composer.mic_btn)
+
+    composer.set_voice_available(True)
+    composer.set_recording(False)
+    assert composer.mic_btn.visible is True
+    assert not _rendered_hidden(composer.mic_btn)

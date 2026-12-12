@@ -1502,6 +1502,10 @@ class MthComposer(ui.column):
             replace="w-8 h-8 rounded-full shrink-0 "
             + ("mth-ink-danger animate-pulse" if recording else "mth-ink-secondary")
         )
+        # classes(replace=...) wipes the 'hidden' class behind visibility;
+        # restore it while STT is unavailable so the mic stays hidden.
+        if not self.mic_btn.visible:
+            self.mic_btn.classes(add="hidden")
 
     def _handle_mic_click(self) -> None:
         if not self.stt_available:
