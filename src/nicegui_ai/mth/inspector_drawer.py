@@ -1392,6 +1392,20 @@ class MthInspectorDrawer(ui.element):
             if self.active_tab == "inspector" and self.capabilities.inspector
             else inactive_cls
         )
+        # classes(replace=...) above wipes the 'hidden' class behind
+        # visibility (and no visibility-change event re-adds it when the
+        # value is unchanged); restore it on capability-off tab buttons.
+        for name in (
+            "term_btn",
+            "jobs_btn",
+            "browser_btn",
+            "forge_btn",
+            "timeline_btn",
+            "inspector_btn",
+        ):
+            btn = getattr(self, name, None)
+            if btn is not None and not btn.visible:
+                btn.classes(add="hidden")
 
     def show_diff(self, diff_item: MthDiffItem) -> None:
         """Display diff and switch to diff tab."""
