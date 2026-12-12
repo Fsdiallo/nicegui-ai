@@ -1159,6 +1159,11 @@ class MthTimeline(ui.element):
                 else "w-full flex-grow relative overflow-hidden flex flex-col"
             )
         )
+        # classes(replace=...) wipes the 'hidden' class NiceGUI visibility
+        # relies on; restore it while this root is meant to stay hidden
+        # (Trajectory/Stats views), or the chat stream renders behind them.
+        if not self.visible:
+            self.classes(add="hidden")
 
     def _render_empty_hero(self) -> None:
         """Render DSH-parity Hero + bare Spark mark + left-aligned selector pills above composer."""

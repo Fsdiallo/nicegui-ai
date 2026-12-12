@@ -755,6 +755,10 @@ class MthApp(ui.element):
                 else "w-full flex-grow overflow-hidden flex flex-col justify-between min-w-0"
             )
         )
+        # classes(replace=...) wipes the 'hidden' class; keep the body hidden
+        # while an inline plugins/automations view owns the center pane.
+        if not self.conversation_body.visible:
+            self.conversation_body.classes(add="hidden")
 
     async def reconcile_ui_bundles(
         self, enabled_ids: tuple[str, ...]
