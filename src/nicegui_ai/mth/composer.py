@@ -442,6 +442,13 @@ class MthComposer(ui.column):
         self._ref_generation = 0
         self._ref_drilled = False
         self._ref_query = ""
+        self._file_searcher: Callable[[str], Awaitable[list[dict[str, Any]]]] | None = (
+            None
+        )
+        self._ref_search_cache: dict[str, list[dict[str, Any]]] = {}
+        self._ref_search_fetching: set[str] = set()
+        self._ref_rows: list[dict[str, Any]] = []
+        self._ref_selected: int = 0
 
         self.classes(
             "w-full max-w-[840px] mx-auto flex flex-col items-center gap-1.5 px-4 pb-2 relative"
@@ -488,6 +495,9 @@ class MthComposer(ui.column):
                         .on("input", self._handle_input_change)
                         .on("update:model-value", self._handle_input_change)
                         .on("keydown.enter", self._handle_keydown)
+                        .on("keydown.down", lambda e: self._ref_move_selection(1))
+                        .on("keydown.up", lambda e: self._ref_move_selection(-1))
+                        .on("keydown.tab.prevent", self._ref_tab)
                     )
                     self.hint_label = ui.label("").classes(
                         "text-[11px] mth-font-mono mth-ink-muted italic hidden px-1"
@@ -941,10 +951,32 @@ class MthComposer(ui.column):
 
     def _render_ref_popover(self, query: str = "") -> None:
         self.ref_popover.clear()
+        if query != self._ref_query:
+            self._ref_selected = 0
         self._ref_query = query
         quoted, dir_rel, needle = self._parse_ref_query(query)
-        entries, loading = self._ref_file_entries(dir_rel, needle, query)
+        body = query[1:] if quoted else query
+        if quoted and '"' in body:
+            body = body.split('"', 1)[0]
+        # Bare typed queries fuzzy-search the whole workspace (dsh
+        # fileReferences/list); drilled/path queries list one directory.
+        use_search = (
+            self._file_searcher is not None
+            and not self._ref_drilled
+            and body != ""
+            and "/" not in body
+        )
+        if use_search:
+            entries, loading = self._ref_search_entries(body)
+        else:
+            entries, loading = self._ref_file_entries(dir_rel, needle, query)
         sessions = self._ref_session_matches(query, quoted)
+        rows: list[dict[str, Any]] = [
+            {"kind": "entry", "entry": entry, "dir_rel": dir_rel} for entry in entries
+        ] + [{"kind": "session", "session": s} for s in sessions]
+        self._ref_rows = rows
+        if self._ref_selected >= len(rows):
+            self._ref_selected = max(0, len(rows) - 1)
         with self.ref_popover:
             ui.label("Workspace files").classes(
                 "text-[11px] font-semibold mth-ink-muted px-2 py-1"
@@ -953,28 +985,35 @@ class MthComposer(ui.column):
                 self._render_ref_crumbs(dir_rel)
             if loading:
                 ui.label("Loading…").classes("px-2.5 py-1.5 text-xs mth-ink-muted")
-            elif not entries and not sessions:
+            elif not rows:
                 ui.label("No matching files or sessions").classes(
                     "px-2.5 py-1.5 text-xs mth-ink-muted"
                 )
-            for entry in entries:
-                self._render_ref_entry(entry, dir_rel)
-            if sessions:
-                ui.label("Sessions").classes(
-                    "text-[11px] font-semibold mth-ink-muted px-2 py-1 mt-1"
-                )
-                for sess in sessions:
-                    with (
-                        ui.row()
-                        .classes(
-                            "w-full items-center gap-2 px-2.5 py-1.5 rounded-xl mth-row-hover cursor-pointer text-xs"
+            sessions_header_shown = False
+            for index, row in enumerate(rows):
+                if row["kind"] == "session":
+                    if not sessions_header_shown:
+                        ui.label("Sessions").classes(
+                            "text-[11px] font-semibold mth-ink-muted px-2 py-1 mt-1"
                         )
-                        .on("click", lambda _, s=sess: self._insert_reference(s))
-                    ):
-                        ui.icon("chat_bubble_outline", size="14px").classes(
-                            "mth-ink-muted"
-                        )
-                        ui.label(f"@{sess}").classes("mth-ink-secondary truncate")
+                        sessions_header_shown = True
+                    self._render_ref_session_row(str(row["session"]), index)
+                else:
+                    self._render_ref_entry(row["entry"], str(row["dir_rel"]), index)
+
+    def _render_ref_session_row(self, sess: str, index: int) -> None:
+        selected = " mth-row-selected" if index == self._ref_selected else ""
+        with (
+            ui.row()
+            .classes(
+                "w-full items-center gap-2 px-2.5 py-1.5 rounded-xl mth-row-hover cursor-pointer text-xs"
+                + selected
+            )
+            .on("click", lambda _, s=sess: self._insert_reference(s))
+            .on("mouseenter", lambda _, i=index: self._ref_select(i))
+        ):
+            ui.icon("chat_bubble_outline", size="14px").classes("mth-ink-muted")
+            ui.label(f"@{sess}").classes("mth-ink-secondary truncate")
 
     def _ref_file_entries(
         self, dir_rel: str, needle: str, query: str
@@ -983,11 +1022,17 @@ class MthComposer(ui.column):
         if self._file_lister is None:
             body = query[1:] if query.startswith('"') else query
             static = [
-                {"name": p, "type": "file", "path": p}
+                {
+                    "name": p,
+                    "type": "file",
+                    "path": p,
+                    "rel": p,
+                    "parent": p.rsplit("/", 1)[0] if "/" in p else "",
+                }
                 for p in self.available_files
                 if not body or body.lower() in p.lower()
             ]
-            return static[:8], False
+            return static[:20], False
         cached = self._ref_cache.get(dir_rel)
         if cached is None:
             self._ensure_ref_listing(dir_rel)
@@ -997,7 +1042,15 @@ class MthComposer(ui.column):
             for entry in cached
             if not needle or needle.lower() in str(entry.get("name", "")).lower()
         ]
-        return matched[:8], False
+        return matched[:20], False
+
+    def _ref_search_entries(self, query: str) -> tuple[list[dict[str, Any]], bool]:
+        """(entries, loading) for a bare fuzzy workspace search."""
+        cached = self._ref_search_cache.get(query)
+        if cached is None:
+            self._ensure_ref_search(query)
+            return [], True
+        return cached[:20], False
 
     def _ref_session_matches(self, query: str, quoted: bool) -> list[str]:
         """Sessions stay available at the root only (dsh: quoted/drilled hide them)."""
@@ -1006,16 +1059,24 @@ class MthComposer(ui.column):
         body = query.lower()
         return [s for s in self.available_sessions if not body or body in s.lower()][:4]
 
-    def _render_ref_entry(self, entry: dict[str, Any], dir_rel: str) -> None:
+    def _render_ref_entry(
+        self, entry: dict[str, Any], dir_rel: str, index: int
+    ) -> None:
         raw_name = str(entry.get("name", ""))
         if not raw_name:
             return
         is_dir = str(entry.get("type", "file")) == "directory"
         base_name = raw_name.rsplit("/", 1)[-1]
         label = base_name + ("/" if is_dir else "")
-        path = str(entry.get("path", "") or raw_name)
-        with ui.row().classes(
-            "w-full items-center gap-2 px-2.5 py-1.5 rounded-xl mth-row-hover text-xs"
+        rel = str(entry.get("rel", "") or raw_name)
+        selected = " mth-row-selected" if index == self._ref_selected else ""
+        with (
+            ui.row()
+            .classes(
+                "w-full items-center gap-2 px-2.5 py-1.5 rounded-xl mth-row-hover text-xs"
+                + selected
+            )
+            .on("mouseenter", lambda _, i=index: self._ref_select(i))
         ):
             ui.icon("folder" if is_dir else "description", size="14px").classes(
                 "mth-ink-muted"
@@ -1029,19 +1090,13 @@ class MthComposer(ui.column):
                 )
             )
             if not self._ref_drilled:
-                parent = (
-                    dir_rel
-                    if self._file_lister is not None
-                    else (path.rsplit("/", 1)[0] if "/" in path.rstrip("/") else "")
-                )
+                parent = str(entry.get("parent", ""))
                 if parent:
                     ui.label(parent).classes("mth-ink-secondary text-[11px] truncate")
             if is_dir and self._file_lister is not None:
                 ui.button(
                     icon="chevron_right",
-                    on_click=lambda _, n=base_name, d=dir_rel: self._drill_ref_to(
-                        f"{d}/{n}" if d else n
-                    ),
+                    on_click=lambda _, rel=rel: self._drill_ref_to(rel),
                 ).props("dense flat round size=xs").classes(
                     "mth-ink-muted shrink-0"
                 ).mark("ref-drill")
@@ -1133,8 +1188,52 @@ class MthComposer(ui.column):
     def _reset_ref_state(self) -> None:
         self._ref_cache.clear()
         self._ref_fetching.clear()
+        self._ref_search_cache.clear()
+        self._ref_search_fetching.clear()
+        self._ref_rows = []
+        self._ref_selected = 0
         self._ref_drilled = False
         self._ref_generation += 1
+
+    def _ref_popover_open(self) -> bool:
+        return "hidden" not in self.ref_popover.classes
+
+    def _ref_select(self, index: int) -> None:
+        if index == self._ref_selected or not self._ref_rows:
+            return
+        self._ref_selected = index
+        self._render_ref_popover(self._ref_query)
+
+    def _ref_move_selection(self, delta: int) -> None:
+        if not self._ref_popover_open() or not self._ref_rows:
+            return
+        self._ref_select(
+            min(len(self._ref_rows) - 1, max(0, self._ref_selected + delta))
+        )
+
+    def _activate_ref_selection(self) -> bool:
+        if not self._ref_rows:
+            return False
+        row = self._ref_rows[self._ref_selected]
+        if row["kind"] == "session":
+            self._insert_reference(str(row["session"]))
+        else:
+            self._settle_ref_entry(row["entry"], str(row["dir_rel"]))
+        return True
+
+    def _ref_tab(self, e: Any) -> None:
+        """Tab drills a selected folder (dsh verb); on files it settles."""
+        del e
+        if not self._ref_popover_open() or not self._ref_rows:
+            return
+        row = self._ref_rows[self._ref_selected]
+        if (
+            row["kind"] == "entry"
+            and str(row["entry"].get("type", "file")) == "directory"
+        ):
+            self._drill_ref_to(str(row["entry"].get("rel", "")))
+        else:
+            self._activate_ref_selection()
 
     def _ensure_ref_listing(self, dir_rel: str) -> None:
         """Fetch one directory listing in the background (generation-gated)."""
@@ -1179,9 +1278,65 @@ class MthComposer(ui.column):
                     "name": name,
                     "type": str(entry.get("type", "file")),
                     "path": path,
+                    "rel": f"{dir_rel}/{name}" if dir_rel else name,
+                    "parent": dir_rel,
                 }
             )
         return normalized
+
+    @staticmethod
+    def _normalize_search_entries(
+        entries: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        normalized: list[dict[str, Any]] = []
+        for entry in entries:
+            rel = str(entry.get("path", ""))
+            if not rel:
+                continue
+            normalized.append(
+                {
+                    "name": rel.rsplit("/", 1)[-1],
+                    "type": str(entry.get("type", "file")),
+                    "path": str(entry.get("displayPath", "") or rel),
+                    "rel": rel,
+                    "parent": rel.rsplit("/", 1)[0] if "/" in rel else "",
+                }
+            )
+        return normalized
+
+    def _ensure_ref_search(self, query: str) -> None:
+        """Fetch one bare-query workspace search in the background."""
+        if query in self._ref_search_cache or query in self._ref_search_fetching:
+            return
+        searcher = self._file_searcher
+        if searcher is None:
+            return
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._ref_search_fetching.add(query)
+        generation = self._ref_generation
+
+        async def _fetch() -> None:
+            try:
+                entries = await searcher(query)
+            except Exception:
+                entries = []
+            self._ref_search_fetching.discard(query)
+            self._ref_search_cache[query] = self._normalize_search_entries(entries)
+            if generation == self._ref_generation:
+                self._render_ref_popover(self._ref_query)
+
+        asyncio.ensure_future(_fetch())
+
+    def set_file_searcher(
+        self, searcher: Callable[[str], Awaitable[list[dict[str, Any]]]] | None
+    ) -> None:
+        """Enable recursive fuzzy @ search for bare typed queries (dsh parity)."""
+        self._file_searcher = searcher
+        self._reset_ref_state()
+        self._render_ref_popover(self._ref_query)
 
     def set_file_lister(
         self, lister: Callable[[str], Awaitable[list[dict[str, Any]]]] | None
@@ -1770,6 +1925,9 @@ class MthComposer(ui.column):
         self.input.set_value(f"{cmd} ")
 
     def _handle_keydown(self, e: Any) -> None:
+        if self._ref_popover_open() and self._ref_rows:
+            self._activate_ref_selection()
+            return
         args = getattr(e, "args", {}) or {}
         ctrl_key = args.get("ctrlKey", False)
         shift_key = args.get("shiftKey", False)
