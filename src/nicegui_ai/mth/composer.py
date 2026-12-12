@@ -449,6 +449,9 @@ class MthComposer(ui.column):
         self._ref_search_fetching: set[str] = set()
         self._ref_rows: list[dict[str, Any]] = []
         self._ref_selected: int = 0
+        self._slash_rows: list[dict[str, Any]] = []
+        self._slash_selected: int = 0
+        self._slash_query: str = ""
 
         self.classes(
             "w-full max-w-[840px] mx-auto flex flex-col items-center gap-1.5 px-4 pb-2 relative"
@@ -495,8 +498,8 @@ class MthComposer(ui.column):
                         .on("input", self._handle_input_change)
                         .on("update:model-value", self._handle_input_change)
                         .on("keydown.enter", self._handle_keydown)
-                        .on("keydown.down", lambda e: self._ref_move_selection(1))
-                        .on("keydown.up", lambda e: self._ref_move_selection(-1))
+                        .on("keydown.down", lambda e: self._move_popover_selection(1))
+                        .on("keydown.up", lambda e: self._move_popover_selection(-1))
                         .on("keydown.tab.prevent", self._ref_tab)
                     )
                     self.hint_label = ui.label("").classes(
@@ -879,6 +882,9 @@ class MthComposer(ui.column):
 
     def _render_slash_popover(self, query: str = "") -> None:
         self.slash_popover.clear()
+        if query != self._slash_query:
+            self._slash_selected = 0
+        self._slash_query = query
         # The input handler passes the typed token verbatim ("/adr"); match
         # slash-insensitively. Ranking mirrors dsh TextSearchIndex: name
         # prefix, then name substring, then ordered-subsequence fuzzy;
@@ -892,17 +898,38 @@ class MthComposer(ui.column):
             needle,
             key=lambda token: [token.lower().lstrip("/")],
         )
-        matching_skills = _rank_fuzzy(
-            self.skill_catalog,
-            needle,
-            key=lambda skill: [str(skill.get("name", "")).lower()],
-        )
+        named_skills = [
+            skill
+            for skill in _rank_fuzzy(
+                self.skill_catalog,
+                needle,
+                key=lambda skill: [str(skill.get("name", "")).lower()],
+            )
+            if str(skill.get("name", ""))
+        ]
+        rows: list[dict[str, Any]] = [
+            {"kind": "command", "token": token} for token in matching_commands
+        ] + [
+            {"kind": "skill", "name": str(skill.get("name", ""))}
+            for skill in named_skills
+        ]
+        self._slash_rows = rows
+        if self._slash_selected >= len(rows):
+            self._slash_selected = max(0, len(rows) - 1)
+
+        def _row_classes(index: int) -> str:
+            selected = " mth-row-selected" if index == self._slash_selected else ""
+            return (
+                "w-full items-center justify-between px-2.5 py-1.5 rounded-xl "
+                "mth-row-hover cursor-pointer text-xs" + selected
+            )
+
         with self.slash_popover:
             if matching_commands:
                 ui.label("Commands").classes(
                     "text-[11px] font-semibold mth-ink-muted px-2 py-1"
                 )
-                for token in matching_commands:
+                for offset, token in enumerate(matching_commands):
                     desc = (
                         cmd_map[token].description
                         if token in cmd_map
@@ -910,44 +937,79 @@ class MthComposer(ui.column):
                     )
                     with (
                         ui.row()
-                        .classes(
-                            "w-full items-center justify-between px-2.5 py-1.5 rounded-xl mth-row-hover cursor-pointer text-xs"
-                        )
+                        .classes(_row_classes(offset))
                         .on(
                             "click",
                             lambda _, t=token: self._select_slash_command(t),
+                        )
+                        .on(
+                            "mouseenter",
+                            lambda _, i=offset: self._slash_select(i),
                         )
                     ):
                         ui.label(token).classes(
                             "mth-font-mono font-semibold mth-ink-accent"
                         )
                         ui.label(desc).classes("mth-ink-secondary text-[11px] truncate")
-            if matching_skills:
+            if named_skills:
                 ui.label("Skills").classes(
                     "text-[11px] font-semibold mth-ink-muted px-2 py-1"
                 )
-                for skill in matching_skills:
+                base = len(matching_commands)
+                for offset, skill in enumerate(named_skills):
                     name = str(skill.get("name", ""))
-                    if not name:
-                        continue
                     desc = str(skill.get("description", "") or "")
                     if not skill.get("modelInvocable", True):
                         desc = f"user-only · {desc}" if desc else "user-only"
                     with (
                         ui.row()
-                        .classes(
-                            "w-full items-center justify-between px-2.5 py-1.5 rounded-xl mth-row-hover cursor-pointer text-xs"
-                        )
+                        .classes(_row_classes(base + offset))
                         .on("click", lambda _, n=name: self._insert_skill(n))
+                        .on(
+                            "mouseenter",
+                            lambda _, i=base + offset: self._slash_select(i),
+                        )
                     ):
                         ui.label(name).classes(
                             "mth-font-mono font-semibold mth-ink-accent"
                         )
                         ui.label(desc).classes("mth-ink-secondary text-[11px] truncate")
-            if not matching_commands and not matching_skills:
+            if not rows:
                 ui.label("No matching commands").classes(
                     "px-2.5 py-1.5 text-xs mth-ink-muted"
                 )
+
+    def _slash_popover_open(self) -> bool:
+        return "hidden" not in self.slash_popover.classes
+
+    def _slash_select(self, index: int) -> None:
+        if index == self._slash_selected or not self._slash_rows:
+            return
+        self._slash_selected = index
+        self._render_slash_popover(self._slash_query)
+
+    def _slash_move_selection(self, delta: int) -> None:
+        if not self._slash_popover_open() or not self._slash_rows:
+            return
+        self._slash_select(
+            min(len(self._slash_rows) - 1, max(0, self._slash_selected + delta))
+        )
+
+    def _move_popover_selection(self, delta: int) -> None:
+        if self._ref_popover_open():
+            self._ref_move_selection(delta)
+        elif self._slash_popover_open():
+            self._slash_move_selection(delta)
+
+    def _activate_slash_selection(self) -> bool:
+        if not self._slash_rows:
+            return False
+        row = self._slash_rows[self._slash_selected]
+        if row["kind"] == "skill":
+            self._insert_skill(str(row["name"]))
+        else:
+            self._select_slash_command(str(row["token"]))
+        return True
 
     def _render_ref_popover(self, query: str = "") -> None:
         self.ref_popover.clear()
@@ -1225,6 +1287,8 @@ class MthComposer(ui.column):
         """Tab drills a selected folder (dsh verb); on files it settles."""
         del e
         if not self._ref_popover_open() or not self._ref_rows:
+            if self._slash_popover_open() and self._slash_rows:
+                self._activate_slash_selection()
             return
         row = self._ref_rows[self._ref_selected]
         if (
@@ -1927,6 +1991,9 @@ class MthComposer(ui.column):
     def _handle_keydown(self, e: Any) -> None:
         if self._ref_popover_open() and self._ref_rows:
             self._activate_ref_selection()
+            return
+        if self._slash_popover_open() and self._slash_rows:
+            self._activate_slash_selection()
             return
         args = getattr(e, "args", {}) or {}
         ctrl_key = args.get("ctrlKey", False)
