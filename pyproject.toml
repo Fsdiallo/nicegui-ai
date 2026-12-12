@@ -1,6 +1,6 @@
 [project]
 name = "nicegui-ai"
-version = "0.4.12"
+version = "0.4.13"
 description = "Modern AI agent UI primitives for NiceGUI (1:1 port of assistant-ui and Vercel AI SDK)"
 readme = "README.md"
 license = "MIT"
