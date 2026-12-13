@@ -39,6 +39,11 @@ def test_mth_theme_setup():
     assert "--mg-surface-elevated:" in MTH_THEME_CSS
     assert "--mg-accent-primary:" in MTH_THEME_CSS
     assert "--mg-surface-seam:" in MTH_THEME_CSS
+    # The app root is h-screen; NiceGUI's default .nicegui-content padding
+    # (14px top/bottom) stacks under it and clips the bottom strip
+    # (composer telemetry pills) past the viewport. Zero it for MTH pages.
+    assert ".nicegui-content" in MTH_THEME_CSS
+    assert "padding: 0" in MTH_THEME_CSS
 
 
 def test_mth_app_state_lifecycle():
