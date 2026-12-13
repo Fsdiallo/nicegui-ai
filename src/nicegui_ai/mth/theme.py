@@ -252,6 +252,21 @@ body .q-btn.mth-tab-idle { --q-primary: var(--mg-ink-secondary) !important; colo
   border-color: var(--mg-border-interactive) !important;
 }
 
+/* Session-row actions (pin / menu): revealed on row hover or focus-within,
+   and always visible on hover-less devices. Tailwind v4 wraps hover:
+   variants in @media (hover: hover), which strands these actions entirely
+   on touch/webview/headless contexts — hence theme-owned rules instead of
+   group-hover utilities. */
+.group .mth-session-actions { display: none; }
+.group:hover .mth-session-actions,
+.group:focus-within .mth-session-actions { display: flex; }
+.group:hover .mth-session-ts,
+.group:focus-within .mth-session-ts { display: none; }
+@media (hover: none) {
+  .group .mth-session-actions { display: flex; }
+  .group .mth-session-ts { display: none; }
+}
+
 .mth-ink-primary { color: var(--mg-ink-primary) !important; }
 .mth-ink-secondary { color: var(--mg-ink-secondary) !important; }
 .mth-ink-muted { color: var(--mg-ink-muted) !important; }
