@@ -7,6 +7,13 @@ from nicegui import core, ui
 from .brand import favicon_data_url
 
 MTH_THEME_CSS = """
+/* The app root is h-screen; NiceGUI's default .nicegui-content padding
+   (14px top/bottom) would stack under it and clip the bottom strip
+   (composer telemetry pills) past the viewport. MTH pages own their
+   full-height layout, so zero the page padding. */
+.nicegui-content {
+  padding: 0 !important;
+}
 :root {
   /* Magitech (01 · Spark) Dark Theme Defaults (Carbon Obsidian) */
   --mg-surface-canvas: #0D0C0F;
