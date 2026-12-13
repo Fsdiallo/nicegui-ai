@@ -171,7 +171,11 @@ class MthSessionRow(ui.row):
             self.on_archive(self.session.id)
 
     def _show_rename_dialog(self) -> None:
+        # Create under the row (self), not the menu item's slot: the menu
+        # unmounts on close, which deletes a dialog parented there (via
+        # NiceGUI's dialog canary) before it can appear.
         with (
+            self,
             ui.dialog() as dialog,
             ui.card().classes("mth-elevated p-4 min-w-[340px] rounded-2xl gap-3"),
         ):
@@ -198,7 +202,10 @@ class MthSessionRow(ui.row):
         dialog.open()
 
     def _show_delete_dialog(self) -> None:
+        # See _show_rename_dialog: parent under the row so the dialog
+        # survives the menu unmounting on close.
         with (
+            self,
             ui.dialog() as dialog,
             ui.card().classes("mth-elevated p-4 min-w-[320px] rounded-2xl gap-2"),
         ):

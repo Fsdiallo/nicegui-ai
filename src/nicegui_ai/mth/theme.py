@@ -256,16 +256,28 @@ body .q-btn.mth-tab-idle { --q-primary: var(--mg-ink-secondary) !important; colo
    and always visible on hover-less devices. Tailwind v4 wraps hover:
    variants in @media (hover: hover), which strands these actions entirely
    on touch/webview/headless contexts — hence theme-owned rules instead of
-   group-hover utilities. */
-.group .mth-session-actions { display: none; }
+   group-hover utilities. The hidden state must be visibility, not
+   display: the row menu is teleported to <body> by Quasar, so moving the
+   pointer onto the popup drops the row's :hover (and focus lands in the
+   teleported menu, outside .group). A display:none actions box then
+   collapses the anchor button's rect to 0x0 and Quasar repositions the
+   open menu off-viewport — the popup appears to vanish on mouse-move. */
+.group .mth-session-actions { visibility: hidden; }
 .group:hover .mth-session-actions,
-.group:focus-within .mth-session-actions { display: flex; }
+.group:focus-within .mth-session-actions { visibility: visible; }
 .group:hover .mth-session-ts,
 .group:focus-within .mth-session-ts { display: none; }
 @media (hover: none) {
-  .group .mth-session-actions { display: flex; }
+  .group .mth-session-actions { visibility: visible; }
   .group .mth-session-ts { display: none; }
 }
+/* While a row menu is open, its popup lives outside .group (teleported to
+   <body>), so moving the pointer onto the popup drops the row's :hover.
+   Hiding the anchor button then breaks the open menu (Quasar repositions
+   it off-viewport / makes it non-interactive mid-transfer), so keep the
+   actions rendered for as long as any menu is open. */
+body:has(.q-menu) .mth-session-actions { visibility: visible; }
+body:has(.q-menu) .mth-session-ts { display: none; }
 
 .mth-ink-primary { color: var(--mg-ink-primary) !important; }
 .mth-ink-secondary { color: var(--mg-ink-secondary) !important; }
