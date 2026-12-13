@@ -1,5 +1,8 @@
 """Tests for mth composer module."""
 
+import gc
+from typing import Any
+
 from nicegui import ui
 
 from nicegui_ai.mth.composer import MthComposer, MthModelSelectDialog
@@ -397,3 +400,29 @@ def test_mth_app_model_change_clears_state_effort_for_router() -> None:
         app._handle_model_change("kilo-auto/free", "high")
         assert app.state.current_model == "kilo-auto/free"
         assert app.state.reasoning_effort == ""
+
+
+def test_set_running_from_deleted_slot_does_not_raise() -> None:
+    """set_running must not mint a fresh Tooltip element on every toggle.
+
+    The send button's tooltip is created once at build; recreating it per
+    turn-end raised ``RuntimeError: The parent element this slot belongs
+    to has been deleted`` when turn-end delivery ran inside a detached
+    replay task whose captured slot was already torn down — aborting the
+    replay batch (and leaking a tooltip element per turn besides).
+    """
+    composer = MthComposer()
+
+    def _deleted_slot() -> Any:
+        with ui.column() as container:
+            ui.label("slot-mate")
+        slot = container.default_slot
+        container.delete()
+        return slot
+
+    slot = _deleted_slot()
+    gc.collect()  # drop the weakref: slot.parent now raises, as live
+    with slot:  # deleted-slot context, like replay delivery
+        composer.set_running(False)
+        composer.set_running(True)
+        composer.set_running(False)

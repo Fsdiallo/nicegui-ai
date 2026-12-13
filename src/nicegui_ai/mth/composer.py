@@ -2100,7 +2100,10 @@ class MthComposer(ui.column):
             self.action_btn.classes(add="hidden")
             self.stop_btn.classes(remove="hidden")
         else:
-            self.action_btn.props("icon=arrow_upward").tooltip("Send (Enter)")
+            # Tooltip is created once at build; recreating it here minted a
+            # fresh element per turn-end and raised RuntimeError when the
+            # current slot's parent was already deleted (replay delivery).
+            self.action_btn.props("icon=arrow_upward")
             self.action_btn.classes(remove="hidden")
             self.stop_btn.classes(add="hidden")
 
