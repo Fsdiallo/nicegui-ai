@@ -1070,7 +1070,7 @@ wheels = [
 
 [[package]]
 name = "nicegui-ai"
-version = "0.4.16"
+version = "0.4.17"
 source = { editable = "." }
 dependencies = [
     { name = "animas" },
