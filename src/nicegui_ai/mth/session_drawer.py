@@ -102,7 +102,7 @@ class MthSessionRow(ui.row):
             # 2. Right Cluster: Status badge / Relative time + Hover action menu
             with ui.row().classes("items-center gap-1 shrink-0 flex-nowrap"):
                 with ui.row().classes(
-                    "items-center gap-1 group-hover:hidden text-[11px] mth-ink-muted mth-font-mono"
+                    "items-center gap-1 mth-session-ts text-[11px] mth-ink-muted mth-font-mono"
                 ):
                     if self.session.pending_interaction:
                         ui.label(self.session.pending_interaction).classes(
@@ -111,11 +111,12 @@ class MthSessionRow(ui.row):
                     elif not self.session.draft:
                         ui.label(format_relative_time(self.session.updated_at))
 
-                # The !important hover reveal is load-bearing: plain
-                # group-hover:flex loses the cascade to .hidden in the
-                # utilities layer, leaving row actions unreachable.
+                # Reveal is theme-CSS driven (mth-session-actions): hover and
+                # focus-within show it, and hover-less devices always show
+                # it. Tailwind group-hover utilities are gated behind
+                # @media (hover: hover) and would strand these actions.
                 with ui.row().classes(
-                    "items-center gap-0.5 hidden group-hover:flex! flex-nowrap"
+                    "items-center gap-0.5 mth-session-actions flex-nowrap"
                 ):
                     pin_icon = "push_pin" if not self.session.pinned else "keep_off"
                     ui.button(
