@@ -1575,8 +1575,6 @@ class MthComposer(ui.column):
         """
         rows: list[dict[str, Any]] = []
         for row in descriptors or []:
-            if not isinstance(row, dict):
-                continue
             name = str(row.get("name", "")).strip().lstrip("/")
             if not name:
                 continue
