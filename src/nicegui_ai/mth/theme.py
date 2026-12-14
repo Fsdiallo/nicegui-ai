@@ -14,6 +14,15 @@ MTH_THEME_CSS = """
 .nicegui-content {
   padding: 0 !important;
 }
+/* Quasar's `.flex` utility sets `flex-wrap: wrap`. The shell's center column
+   carries both `flex` and `flex-col` and stacks full-height children
+   (header, conversation, composer): letting it wrap pushes the composer
+   into an off-screen column, leaving the middle pane blank when a popover
+   grows the content. Neutralize column wrapping, as the Antigravity theme
+   already does; rows that opt into `flex-wrap` are unaffected. */
+.column, .flex-col {
+  flex-wrap: nowrap !important;
+}
 :root {
   /* Magitech (01 · Spark) Dark Theme Defaults (Carbon Obsidian) */
   --mg-surface-canvas: #0D0C0F;
