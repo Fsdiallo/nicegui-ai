@@ -1,4 +1,4 @@
-"""DSH-parity Anchored Composer dock with inline / & @ popovers and Model/Effort menu."""
+"""DSH-parity Anchored Composer dock with inline $ / & @ popovers and Model/Effort menu."""
 
 from __future__ import annotations
 
@@ -327,10 +327,12 @@ ELEVATED_PERMISSION_TITLES: dict[str, tuple[str, str, str, str]] = {
 
 
 #: DSH composer placeholder copy (ui-conversation parity).
-DEFAULT_PLACEHOLDER = "Describe what you want to build, / commands, @ files or sessions"
+DEFAULT_PLACEHOLDER = (
+    "Describe what you want to build, $ skills, / commands, @ files or sessions"
+)
 
 #: DSH active-conversation composer placeholder (switched in once turns exist).
-ACTIVE_PLACEHOLDER = "Message or run a task, / commands, @ files or sessions"
+ACTIVE_PLACEHOLDER = "Message or run a task, $ skills, / commands, @ files or sessions"
 
 #: Only commands with a local action or a wired host callback are advertised.
 DEFAULT_SLASH_COMMANDS = [
@@ -452,6 +454,9 @@ class MthComposer(ui.column):
         self._slash_rows: list[dict[str, Any]] = []
         self._slash_selected: int = 0
         self._slash_query: str = ""
+        self._skill_rows: list[dict[str, Any]] = []
+        self._skill_selected: int = 0
+        self._skill_query: str = ""
 
         self.classes(
             "w-full max-w-[840px] mx-auto flex flex-col items-center gap-1.5 px-4 pb-2 relative"
@@ -466,11 +471,17 @@ class MthComposer(ui.column):
             self.queue_dock = ui.column().classes("w-full gap-1 empty:hidden")
             self.takeover_slot = ui.column().classes("w-full gap-1 empty:hidden")
 
-            # Floating `/` popover (Add / Commands / Skills)
+            # Floating `/` popover (Commands only; skills use `$`)
             self.slash_popover = ui.card().classes(
                 "w-full max-w-[460px] self-start mth-elevated rounded-2xl p-2 hidden z-30"
             )
             self._render_slash_popover()
+
+            # Floating `$` skill popover (host skill catalog)
+            self.skill_popover = ui.card().classes(
+                "w-full max-w-[460px] self-start mth-elevated rounded-2xl p-2 hidden z-30"
+            )
+            self._render_skill_popover()
 
             # Floating `@` reference popover (Workspace files / Sessions)
             self.ref_popover = ui.card().classes(
@@ -564,6 +575,12 @@ class MthComposer(ui.column):
                                 ui.separator().classes("my-1 opacity-30")
                                 ui.label("Commands").classes(
                                     "text-[11px] font-semibold mth-ink-muted px-2.5 py-1"
+                                )
+                                ui.menu_item(
+                                    "Skills ($)",
+                                    on_click=self._toggle_skill_popover,
+                                ).classes(
+                                    "text-xs mth-row-hover px-2.5 py-1.5 rounded-lg"
                                 )
                                 ui.menu_item(
                                     "Slash commands (/)",
@@ -898,20 +915,8 @@ class MthComposer(ui.column):
             needle,
             key=lambda token: [token.lower().lstrip("/")],
         )
-        named_skills = [
-            skill
-            for skill in _rank_fuzzy(
-                self.skill_catalog,
-                needle,
-                key=lambda skill: [str(skill.get("name", "")).lower()],
-            )
-            if str(skill.get("name", ""))
-        ]
         rows: list[dict[str, Any]] = [
             {"kind": "command", "token": token} for token in matching_commands
-        ] + [
-            {"kind": "skill", "name": str(skill.get("name", ""))}
-            for skill in named_skills
         ]
         self._slash_rows = rows
         if self._slash_selected >= len(rows):
@@ -951,29 +956,6 @@ class MthComposer(ui.column):
                             "mth-font-mono font-semibold mth-ink-accent"
                         )
                         ui.label(desc).classes("mth-ink-secondary text-[11px] truncate")
-            if named_skills:
-                ui.label("Skills").classes(
-                    "text-[11px] font-semibold mth-ink-muted px-2 py-1"
-                )
-                base = len(matching_commands)
-                for offset, skill in enumerate(named_skills):
-                    name = str(skill.get("name", ""))
-                    desc = str(skill.get("description", "") or "")
-                    if not skill.get("modelInvocable", True):
-                        desc = f"user-only · {desc}" if desc else "user-only"
-                    with (
-                        ui.row()
-                        .classes(_row_classes(base + offset))
-                        .on("click", lambda _, n=name: self._insert_skill(n))
-                        .on(
-                            "mouseenter",
-                            lambda _, i=base + offset: self._slash_select(i),
-                        )
-                    ):
-                        ui.label(name).classes(
-                            "mth-font-mono font-semibold mth-ink-accent"
-                        )
-                        ui.label(desc).classes("mth-ink-secondary text-[11px] truncate")
             if not rows:
                 ui.label("No matching commands").classes(
                     "px-2.5 py-1.5 text-xs mth-ink-muted"
@@ -998,6 +980,8 @@ class MthComposer(ui.column):
     def _move_popover_selection(self, delta: int) -> None:
         if self._ref_popover_open():
             self._ref_move_selection(delta)
+        elif self._skill_popover_open():
+            self._skill_move_selection(delta)
         elif self._slash_popover_open():
             self._slash_move_selection(delta)
 
@@ -1005,11 +989,117 @@ class MthComposer(ui.column):
         if not self._slash_rows:
             return False
         row = self._slash_rows[self._slash_selected]
-        if row["kind"] == "skill":
-            self._insert_skill(str(row["name"]))
-        else:
-            self._select_slash_command(str(row["token"]))
+        self._select_slash_command(str(row["token"]))
         return True
+
+    def _render_skill_popover(self, query: str = "") -> None:
+        self.skill_popover.clear()
+        if query != self._skill_query:
+            self._skill_selected = 0
+        self._skill_query = query
+        needle = query.strip().lstrip("$").lower()
+        named_skills = [
+            skill
+            for skill in _rank_fuzzy(
+                self.skill_catalog,
+                needle,
+                key=lambda skill: [str(skill.get("name", "")).lower()],
+            )
+            # Only skills a $tag can actually activate: user-invocable with a
+            # name in the tag charset. Other rows would insert dead tags.
+            if skill.get("userInvocable", True)
+            and self._active_skill_span("$" + str(skill.get("name", ""))) == 0
+        ]
+        self._skill_rows = [
+            {"kind": "skill", "name": str(skill.get("name", ""))}
+            for skill in named_skills
+        ]
+        if self._skill_selected >= len(self._skill_rows):
+            self._skill_selected = max(0, len(self._skill_rows) - 1)
+
+        def _row_classes(index: int) -> str:
+            selected = " mth-row-selected" if index == self._skill_selected else ""
+            return (
+                "w-full items-center justify-between px-2.5 py-1.5 rounded-xl "
+                "mth-row-hover cursor-pointer text-xs" + selected
+            )
+
+        with self.skill_popover:
+            if named_skills:
+                ui.label("Skills").classes(
+                    "text-[11px] font-semibold mth-ink-muted px-2 py-1"
+                )
+                for offset, skill in enumerate(named_skills):
+                    name = str(skill.get("name", ""))
+                    desc = str(skill.get("description", "") or "")
+                    if not skill.get("modelInvocable", True):
+                        desc = f"user-only \u00b7 {desc}" if desc else "user-only"
+                    with (
+                        ui.row()
+                        .classes(_row_classes(offset))
+                        .on(
+                            "click",
+                            lambda _, n=name: self._insert_skill(n),
+                        )
+                        .on(
+                            "mouseenter",
+                            lambda _, i=offset: self._skill_select(i),
+                        )
+                    ):
+                        ui.label(f"${name}").classes(
+                            "mth-font-mono font-semibold mth-ink-accent"
+                        )
+                        ui.label(desc).classes("mth-ink-secondary text-[11px] truncate")
+            if not self._skill_rows:
+                ui.label("No matching skills").classes(
+                    "px-2.5 py-1.5 text-xs mth-ink-muted"
+                )
+
+    def _skill_popover_open(self) -> bool:
+        return "hidden" not in self.skill_popover.classes
+
+    def _skill_select(self, index: int) -> None:
+        if index == self._skill_selected or not self._skill_rows:
+            return
+        self._skill_selected = index
+        self._render_skill_popover(self._skill_query)
+
+    def _skill_move_selection(self, delta: int) -> None:
+        if not self._skill_popover_open() or not self._skill_rows:
+            return
+        self._skill_select(
+            min(len(self._skill_rows) - 1, max(0, self._skill_selected + delta))
+        )
+
+    def _activate_skill_selection(self) -> bool:
+        if not self._skill_rows:
+            return False
+        row = self._skill_rows[self._skill_selected]
+        self._insert_skill(str(row["name"]))
+        return True
+
+    @staticmethod
+    def _active_skill_span(val: str) -> int | None:
+        """Index of the active ``$`` skill token at the end of val, or None.
+
+        The ``$`` must start a token (beginning or after whitespace) and the
+        tail must be a partial skill name (``[a-z][a-z0-9_-]*``), which keeps
+        prices (``$5``), shell variables (``$HOME``), and templates
+        (``${...}``) from opening the popover.
+        """
+        idx = val.rfind("$")
+        if idx == -1 or not (idx == 0 or val[idx - 1].isspace()):
+            return None
+        tail = val[idx + 1 :]
+        if not tail:
+            return idx
+        if not (tail[0].isascii() and tail[0].islower()):
+            return None
+        if not all(
+            c.isascii() and (c.islower() or c.isdigit() or c in "-_") for c in tail[1:]
+        ):
+            return None
+        return idx
 
     def _render_ref_popover(self, query: str = "") -> None:
         self.ref_popover.clear()
@@ -1287,7 +1377,9 @@ class MthComposer(ui.column):
         """Tab drills a selected folder (dsh verb); on files it settles."""
         del e
         if not self._ref_popover_open() or not self._ref_rows:
-            if self._slash_popover_open() and self._slash_rows:
+            if self._skill_popover_open() and self._skill_rows:
+                self._activate_skill_selection()
+            elif self._slash_popover_open() and self._slash_rows:
                 self._activate_slash_selection()
             return
         row = self._ref_rows[self._ref_selected]
@@ -1411,16 +1503,17 @@ class MthComposer(ui.column):
         self._render_ref_popover(self._ref_query)
 
     def _insert_skill(self, name: str) -> None:
-        """Insert a ``/skill `` invocation, replacing the typed slash query."""
-        cleaned = name.strip().lstrip("/")
+        """Insert a ``$skill `` tag, replacing the typed dollar token."""
+        cleaned = name.strip().lstrip("$")
         if not cleaned:
             return
         existing = self.input.value or ""
-        slash_idx = existing.rfind("/")
-        if slash_idx != -1 and " " not in existing[slash_idx:]:
-            existing = existing[:slash_idx]
-        self.input.set_value(f"{existing.rstrip()} /{cleaned} ".lstrip())
-        self.slash_popover.classes(add="hidden")
+        span = self._active_skill_span(existing)
+        if span is not None:
+            existing = existing[:span]
+        self.input.set_value(f"{existing.rstrip()} ${cleaned} ".lstrip())
+        self.skill_popover.classes(add="hidden")
+        self._notify_draft_change()
 
     def _insert_reference(self, token: str) -> None:
         cleaned = token.strip()
@@ -1438,7 +1531,7 @@ class MthComposer(ui.column):
     def set_autocomplete_sources(
         self, files: list[str] | None = None, sessions: list[str] | None = None
     ) -> None:
-        """Update `/` and `@` popover suggestions dynamically."""
+        """Update `$`, `/` and `@` popover suggestions dynamically."""
         if files is not None:
             self.available_files = list(files)
         if sessions is not None:
@@ -1446,7 +1539,7 @@ class MthComposer(ui.column):
         self._render_ref_popover()
 
     def set_skill_catalog(self, skills: list[dict[str, Any]]) -> None:
-        """Update the `/` popover Skills section (host skills/list rows)."""
+        """Update the `$` skill popover catalog (host skills/list rows)."""
         self.skill_catalog = list(skills or [])
 
     def set_placeholder(self, text: str) -> None:
@@ -1880,9 +1973,20 @@ class MthComposer(ui.column):
         if is_hidden:
             self._render_slash_popover()
             self.slash_popover.classes(remove="hidden")
+            self.skill_popover.classes(add="hidden")
             self.ref_popover.classes(add="hidden")
         else:
             self.slash_popover.classes(add="hidden")
+
+    def _toggle_skill_popover(self) -> None:
+        is_hidden = "hidden" in self.skill_popover.classes
+        if is_hidden:
+            self._render_skill_popover()
+            self.skill_popover.classes(remove="hidden")
+            self.slash_popover.classes(add="hidden")
+            self.ref_popover.classes(add="hidden")
+        else:
+            self.skill_popover.classes(add="hidden")
 
     def _handle_input_change(self, e: Any) -> None:
         args = getattr(e, "args", None)
@@ -1892,6 +1996,7 @@ class MthComposer(ui.column):
             self._render_slash_popover(cmd_prefix)
             self.slash_popover.classes(remove="hidden")
             self.slash_container.classes(add="hidden")
+            self.skill_popover.classes(add="hidden")
             self.ref_popover.classes(add="hidden")
             self._reset_ref_state()
             if val.startswith("/plan"):
@@ -1903,16 +2008,26 @@ class MthComposer(ui.column):
             else:
                 self.hint_label.classes(add="hidden")
         else:
+            skill_idx = self._active_skill_span(val)
             span = self._active_ref_span(val)
-            if span is not None:
+            if skill_idx is not None:
+                self._render_skill_popover(val[skill_idx + 1 :])
+                self.skill_popover.classes(remove="hidden")
+                self.slash_popover.classes(add="hidden")
+                self.slash_container.classes(add="hidden")
+                self.ref_popover.classes(add="hidden")
+                self.hint_label.classes(add="hidden")
+            elif span is not None:
                 self._render_ref_popover(val[span[0] + 1 :])
                 self.ref_popover.classes(remove="hidden")
+                self.skill_popover.classes(add="hidden")
                 self.slash_popover.classes(add="hidden")
                 self.slash_container.classes(add="hidden")
                 self.hint_label.classes(add="hidden")
             else:
                 self._reset_ref_state()
                 self.slash_popover.classes(add="hidden")
+                self.skill_popover.classes(add="hidden")
                 self.ref_popover.classes(add="hidden")
                 self.slash_container.classes(add="hidden")
                 self.hint_label.classes(add="hidden")
@@ -1983,6 +2098,7 @@ class MthComposer(ui.column):
 
     def _select_slash_command(self, cmd: str) -> None:
         self.slash_popover.classes(add="hidden")
+        self.skill_popover.classes(add="hidden")
         self.slash_container.classes(add="hidden")
         if self._run_local_slash_command(cmd):
             return
@@ -1995,6 +2111,9 @@ class MthComposer(ui.column):
     def _handle_keydown(self, e: Any) -> None:
         if self._ref_popover_open() and self._ref_rows:
             self._activate_ref_selection()
+            return
+        if self._skill_popover_open() and self._skill_rows:
+            self._activate_skill_selection()
             return
         if self._slash_popover_open() and self._slash_rows:
             self._activate_slash_selection()
@@ -2060,6 +2179,7 @@ class MthComposer(ui.column):
         if not text and not self.attachments:
             return
         self.slash_popover.classes(add="hidden")
+        self.skill_popover.classes(add="hidden")
         self.ref_popover.classes(add="hidden")
         self.slash_container.classes(add="hidden")
         self.hint_label.classes(add="hidden")
