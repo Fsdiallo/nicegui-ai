@@ -33,7 +33,9 @@ from nicegui_ai.mth.state import (
 from nicegui_ai.mth.theme import MTH_THEME_CSS
 from nicegui_ai.mth.timeline import MthTimeline
 
-DSH_PLACEHOLDER = "Describe what you want to build, / commands, @ files or sessions"
+COMPOSER_PLACEHOLDER = (
+    "Describe what you want to build, $ skills, / commands, @ files or sessions"
+)
 
 
 def _label_texts(element: object) -> list[str]:
@@ -151,12 +153,12 @@ def test_builtin_plugins_have_no_dead_stub_panels() -> None:
     assert [plugin.id for plugin in BUILTIN_UI_PLUGINS] == ["plugins"]
 
 
-def test_composer_placeholder_matches_dsh_copy() -> None:
+def test_composer_placeholder_copy() -> None:
     default = inspect.signature(MthComposer.__init__).parameters["placeholder"].default
-    assert default == DSH_PLACEHOLDER
+    assert default == COMPOSER_PLACEHOLDER
     with ui.column():
         composer = MthComposer()
-    assert composer.input._props.get("placeholder") == DSH_PLACEHOLDER
+    assert composer.input._props.get("placeholder") == COMPOSER_PLACEHOLDER
 
 
 def test_composer_has_no_preset_chip_but_roster_still_applies() -> None:
