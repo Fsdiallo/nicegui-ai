@@ -46,6 +46,26 @@ def test_mth_theme_setup():
     assert "padding: 0" in MTH_THEME_CSS
 
 
+def test_mth_theme_neutralizes_flex_column_wrap():
+    """The shell's flex column must not wrap (blank-center-pane regression).
+
+    Quasar's ``.flex`` sets ``flex-wrap: wrap``; the center column carries
+    both ``flex`` and ``flex-col`` and stacks full-height children (header,
+    conversation body, composer). Wrapping pushes them into off-screen
+    columns, so the whole middle pane looks blank when a slash/@ popover
+    grows the content.
+    """
+    rule = MTH_THEME_CSS.split(".column, .flex-col {", 1)[1].split("}", 1)[0]
+    assert "flex-wrap: nowrap !important;" in rule
+
+    # Pair the CSS literal with the real shell element: if a refactor drops
+    # `flex-col` from the center column, the rule above becomes dead while a
+    # string-only test would still pass.
+    app = MthApp(state=MthAppState())
+    center = app.conversation_body.parent_slot.parent
+    assert {"flex", "flex-col"} <= set(center.classes)
+
+
 def test_mth_app_state_lifecycle():
     """Verify MthAppState session and turn management."""
     state = MthAppState()
