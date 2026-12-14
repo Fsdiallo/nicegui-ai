@@ -1585,6 +1585,21 @@ class MthComposer(ui.column):
                     "presentation": str(row.get("presentation", "") or "headless"),
                 }
             )
+        # /model and /help are client-owned presentation (the model picker
+        # rides typed RPCs; help renders the descriptor list itself), so the
+        # host list omits them — guarantee their presence after adopting rows.
+        present = {row["name"] for row in rows}
+        for client_name in ("model", "help"):
+            if client_name not in present:
+                rows.append(
+                    {
+                        "name": client_name,
+                        "description": SLASH_COMMAND_HELP.get(
+                            f"/{client_name}", "Run command"
+                        ),
+                        "presentation": "interactive",
+                    }
+                )
         if rows:
             self.command_descriptors = rows
             self.slash_commands = [f"/{row['name']}" for row in rows]
