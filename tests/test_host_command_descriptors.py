@@ -122,6 +122,20 @@ def test_help_dialog_derives_from_descriptors() -> None:
         assert any("/feedback" in t and "Record feedback" in t for t in texts)
 
 
+def test_mth_app_forwards_command_invoke_to_composer() -> None:
+    from nicegui_ai.mth.app import MthApp
+    from nicegui_ai.mth.state import MthAppState
+
+    invoked: list[tuple[str, str]] = []
+    with ui.column():
+        app = MthApp(
+            state=MthAppState(),
+            on_command_invoke=lambda n, t: invoked.append((n, t)),
+        )
+        app.composer._toggle_plan_mode()
+    assert invoked == [("plan", "")]
+
+
 def test_goal_pause_invokes_host_control_verb() -> None:
     invoked: list[tuple[str, str]] = []
     with ui.column():
