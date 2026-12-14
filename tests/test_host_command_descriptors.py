@@ -147,3 +147,18 @@ def test_goal_pause_invokes_host_control_verb() -> None:
         )
         composer._toggle_goal_pause()
     assert invoked == [("goal", "pause")]
+
+
+def test_host_descriptors_keep_model_and_help() -> None:
+    """Client-owned /model and /help survive a host list that omits them."""
+    with ui.column():
+        composer = MthComposer()
+        composer.set_command_descriptors(DESCRIPTORS)  # no model/help rows
+        composer._render_slash_popover("")
+        texts = _texts(composer.slash_popover)
+        assert "/model" in texts
+        assert "/help" in texts
+        by_token = {row["token"]: row for row in composer._slash_rows}
+        assert by_token["/model"]["presentation"] == "interactive"
+        assert by_token["/help"]["presentation"] == "interactive"
+        assert "/model" in composer.slash_commands
