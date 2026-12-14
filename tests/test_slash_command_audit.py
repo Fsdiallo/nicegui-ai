@@ -14,7 +14,11 @@ from nicegui_ai.mth.composer import (
 
 
 def test_default_slash_commands_are_all_wired(monkeypatch: Any) -> None:
-    """Every advertised command has a real local action; absent ones are not advertised."""
+    """Every advertised command presents or dispatches; absent ones are not advertised.
+
+    Presentation is descriptor-driven: interactive commands present their
+    dialog/menu, headless (/compact) dispatch declines presentation.
+    """
     opened: list[str] = []
     with ui.column():
         composer = MthComposer()
@@ -31,10 +35,10 @@ def test_default_slash_commands_are_all_wired(monkeypatch: Any) -> None:
             )
         for command in DEFAULT_SLASH_COMMANDS:
             if command in HOST_SLASH_COMMANDS:
-                assert composer._run_local_slash_command(command) is False
+                assert composer._present_slash_command(command) is False
             else:
-                assert composer._run_local_slash_command(command) is True
-        assert composer._run_local_slash_command("/clear") is False
+                assert composer._present_slash_command(command) is True
+        assert composer._present_slash_command("/clear") is False
         assert composer.input.value == ""
     assert len(opened) == 4
     assert "/compact" in composer.slash_commands
@@ -78,17 +82,22 @@ def test_permission_and_help_slash_commands_do_real_local_work() -> None:
 def test_unhandled_slash_commands_are_intercepted_not_sent(
     monkeypatch: Any,
 ) -> None:
-    """Bare unknown tokens and advertised commands with args never reach on_send (#29)."""
+    """Bare unknown tokens never reach on_send; known commands dispatch by presentation (#29)."""
     notices: list[str] = []
     sent: list[str] = []
     monkeypatch.setattr(ui, "notify", lambda msg, **kwargs: notices.append(str(msg)))
     with ui.column():
         composer = MthComposer(on_send=sent.append)
-        for text in ("/clear", "/unknown", "/model gpt-4"):
+        for text in ("/clear", "/unknown"):
             composer.input.value = text
             composer.submit()
             assert composer.input.value == text  # draft preserved for editing
-        # Host commands pass through to on_send for the harness registry.
+        # Interactive commands with arguments present their UI when no host
+        # invoke callback is wired (embedder fallback) — never unhandled.
+        composer.input.value = "/model gpt-4"
+        composer.submit()
+        assert composer.input.value == ""
+        # Headless commands pass through to on_send for the host registry.
         composer.input.value = "/compact"
         composer.submit()
         composer.input.value = "please run /compact later"
@@ -103,7 +112,6 @@ def test_unhandled_slash_commands_are_intercepted_not_sent(
     assert notices == [
         "Unhandled slash command: /clear",
         "Unhandled slash command: /unknown",
-        "Unhandled slash command: /model",
     ]
 
 
