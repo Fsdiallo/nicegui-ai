@@ -284,6 +284,7 @@ class MthApp(ui.element):
         on_voice_audio: Callable[[str], Any] | None = None,
         on_read_aloud: Callable[[str], Any] | None = None,
         on_draft_change: Callable[[str, str], Any] | None = None,
+        on_command_invoke: Callable[[str, str], Any] | None = None,
         on_theme_change: Callable[[str], Any] | None = None,
         on_refresh_stats: Callable[[], Any] | None = None,
         on_refresh_forge: Callable[[], Any] | None = None,
@@ -355,6 +356,7 @@ class MthApp(ui.element):
         self.on_voice_audio = on_voice_audio
         self.on_read_aloud = on_read_aloud
         self.on_draft_change = on_draft_change
+        self.on_command_invoke = on_command_invoke
         self.on_theme_change = on_theme_change
         self._draft_key: str | None = None
         self.on_refresh_stats = on_refresh_stats
@@ -670,6 +672,7 @@ class MthApp(ui.element):
                                 if self.on_draft_change is not None
                                 else None
                             ),
+                            on_command_invoke=self.on_command_invoke,
                             stt_available=self.state.capabilities.voice_stt,
                             on_abort=self._handle_abort,
                             on_model_change=self._handle_model_change,

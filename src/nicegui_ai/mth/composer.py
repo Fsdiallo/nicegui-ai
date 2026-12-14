@@ -358,6 +358,20 @@ SLASH_COMMAND_HELP = {
 }
 
 
+def _synthesized_descriptors(tokens: list[str]) -> list[dict[str, Any]]:
+    """Descriptor rows for embedder-supplied tokens (no host list fetched)."""
+    return [
+        {
+            "name": token.lstrip("/"),
+            "description": SLASH_COMMAND_HELP.get(token, "Run command"),
+            "presentation": (
+                "headless" if token in HOST_SLASH_COMMANDS else "interactive"
+            ),
+        }
+        for token in tokens
+    ]
+
+
 class MthComposer(ui.column):
     """Streamlined DSH-parity Composer dock with single-row controls and inline popovers."""
 
@@ -377,6 +391,7 @@ class MthComposer(ui.column):
         on_send_with_attachments: Callable[[str, list[MthAttachment]], Any]
         | None = None,
         on_export: Callable[[], Any] | None = None,
+        on_command_invoke: Callable[[str, str], Any] | None = None,
         on_voice_audio: Callable[[str], Any] | None = None,
         on_draft_change: Callable[[str], Any] | None = None,
         stt_available: bool = False,
@@ -409,6 +424,7 @@ class MthComposer(ui.column):
         self.on_queue_message = on_queue_message
         self.on_send_with_attachments = on_send_with_attachments
         self.on_export = on_export
+        self.on_command_invoke = on_command_invoke
         self.on_voice_audio = on_voice_audio
         self.on_draft_change = on_draft_change
         self.stt_available = stt_available
@@ -417,6 +433,9 @@ class MthComposer(ui.column):
         self.pending_submission: tuple[str, list[MthAttachment]] | None = None
 
         self.slash_commands = slash_commands or list(DEFAULT_SLASH_COMMANDS)
+        self.command_descriptors: list[dict[str, Any]] = _synthesized_descriptors(
+            self.slash_commands
+        )
         self.skill_catalog: list[dict[str, Any]] = []
         self.help_dialog: Any = None
         self.is_running = False
@@ -521,14 +540,7 @@ class MthComposer(ui.column):
                 self.slash_container = ui.row().classes(
                     "w-full items-center gap-1.5 hidden pb-1 flex-wrap"
                 )
-                with self.slash_container:
-                    for cmd in self.slash_commands:
-                        ui.button(
-                            cmd,
-                            on_click=lambda _, c=cmd: self._select_slash_command(c),
-                        ).props("dense flat no-caps size=xs").classes(
-                            "mth-font-mono text-[11px] mth-ink-accent mth-recessed rounded-lg px-2"
-                        )
+                self._render_slash_container()
 
                 # Single-row Flex-Nowrap Control Row (DSH parity: 2 left, 2 right)
                 with ui.row().classes(
@@ -916,7 +928,22 @@ class MthComposer(ui.column):
             key=lambda token: [token.lower().lstrip("/")],
         )
         rows: list[dict[str, Any]] = [
-            {"kind": "command", "token": token} for token in matching_commands
+            {
+                "kind": "command",
+                "token": token,
+                "description": (
+                    (self._descriptor_for(token) or {}).get("description")
+                    or (
+                        cmd_map[token].description
+                        if token in cmd_map
+                        else "Run command"
+                    )
+                ),
+                "presentation": (self._descriptor_for(token) or {}).get(
+                    "presentation", "headless"
+                ),
+            }
+            for token in matching_commands
         ]
         self._slash_rows = rows
         if self._slash_selected >= len(rows):
@@ -935,11 +962,7 @@ class MthComposer(ui.column):
                     "text-[11px] font-semibold mth-ink-muted px-2 py-1"
                 )
                 for offset, token in enumerate(matching_commands):
-                    desc = (
-                        cmd_map[token].description
-                        if token in cmd_map
-                        else "Run command"
-                    )
+                    desc = str(rows[offset]["description"])
                     with (
                         ui.row()
                         .classes(_row_classes(offset))
@@ -1542,6 +1565,56 @@ class MthComposer(ui.column):
         """Update the `$` skill popover catalog (host skills/list rows)."""
         self.skill_catalog = list(skills or [])
 
+    def set_command_descriptors(self, descriptors: list[dict[str, Any]]) -> None:
+        """Adopt host command descriptors (commands/list rows).
+
+        Each row carries name/description/presentation. The `/` popover,
+        chip row, and help dialog render from this list; dispatch follows
+        presentation (headless passes through, interactive presents or
+        invokes via ``on_command_invoke``).
+        """
+        rows: list[dict[str, Any]] = []
+        for row in descriptors or []:
+            name = str(row.get("name", "")).strip().lstrip("/")
+            if not name:
+                continue
+            rows.append(
+                {
+                    "name": name,
+                    "description": str(row.get("description", "") or "Run command"),
+                    "presentation": str(row.get("presentation", "") or "headless"),
+                }
+            )
+        if rows:
+            self.command_descriptors = rows
+            self.slash_commands = [f"/{row['name']}" for row in rows]
+            self._render_slash_container()
+
+    def _render_slash_container(self) -> None:
+        self.slash_container.clear()
+        with self.slash_container:
+            for cmd in self.slash_commands:
+                ui.button(
+                    cmd,
+                    on_click=lambda _, c=cmd: self._select_slash_command(c),
+                ).props("dense flat no-caps size=xs").classes(
+                    "mth-font-mono text-[11px] mth-ink-accent mth-recessed rounded-lg px-2"
+                )
+
+    def _descriptor_for(self, token: str) -> dict[str, Any] | None:
+        name = token.lstrip("/").lower()
+        for row in self.command_descriptors:
+            if str(row.get("name", "")).lower() == name:
+                return row
+        return None
+
+    def _invoke_command(self, name: str, text: str) -> bool:
+        """Complete an interactive command through the host, when wired."""
+        if self.on_command_invoke is None:
+            return False
+        self.on_command_invoke(name, text)
+        return True
+
     def set_placeholder(self, text: str) -> None:
         """Update textarea placeholder text dynamically."""
         self.input.props(f"placeholder={text!r}")
@@ -1826,10 +1899,14 @@ class MthComposer(ui.column):
             "danger-full-access": "Full access",
         }
         self.perm_btn.text = preset_labels.get(preset, preset)
+        if self._invoke_command("permission", preset):
+            return
         if self.on_permission_change:
             self.on_permission_change(preset)
 
     def _toggle_plan_mode(self) -> None:
+        if self._invoke_command("plan", ""):
+            return
         self.plan_mode = not self.plan_mode
         if self.plan_mode:
             self.plan_btn.classes(add="mth-ink-accent", remove="hidden")
@@ -2043,9 +2120,9 @@ class MthComposer(ui.column):
         ):
             ui.label("Slash commands").classes("text-sm font-semibold mth-ink-primary")
             with ui.column().classes("w-full gap-1"):
-                for command in self.slash_commands:
+                for row in self.command_descriptors:
                     ui.label(
-                        f"{command} — {SLASH_COMMAND_HELP.get(command, 'host command')}"
+                        f"/{row['name']} — {row.get('description') or SLASH_COMMAND_HELP.get('/' + str(row['name']), 'host command')}"
                     ).classes("text-xs mth-ink-secondary")
             ui.button("Close", on_click=dialog.close).props(
                 "dense flat no-caps size=sm"
@@ -2053,9 +2130,16 @@ class MthComposer(ui.column):
         self.help_dialog = dialog
         dialog.open()
 
-    def _run_local_slash_command(self, cmd: str) -> bool:
-        """Consume a composer-local slash command; return False for host prompts."""
-        if cmd not in DEFAULT_SLASH_COMMANDS or cmd in HOST_SLASH_COMMANDS:
+    def _present_slash_command(self, cmd: str) -> bool:
+        """Render presentation for an interactive command; True when consumed.
+
+        Dialogs/menus are presentation only: completing one invokes the host
+        handler via ``on_command_invoke`` when wired (see _toggle_plan_mode,
+        goal dialog, _set_permission), else falls back to the legacy typed
+        callbacks for embedders without a host.
+        """
+        descriptor = self._descriptor_for(cmd)
+        if descriptor is None or descriptor.get("presentation") != "interactive":
             return False
         self.input.set_value("")
         self._notify_draft_change()
@@ -2072,7 +2156,33 @@ class MthComposer(ui.column):
                 self.on_export()
         elif cmd == "/help":
             self._open_help_dialog()
+        else:
+            return False
         return True
+
+    def _dispatch_slash_command(self, text: str) -> bool:
+        """Route a leading-``/`` submission by host descriptor presentation.
+
+        Headless commands pass through to ``on_send`` (host prompt dispatch).
+        Interactive commands with arguments complete through the host handler
+        (``on_command_invoke``) when wired; without arguments they present
+        their dialog/menu. Unknown tokens keep the unhandled rule.
+        """
+        stripped = text.strip()
+        if not stripped.startswith("/"):
+            return False
+        first = stripped.split()[0]
+        descriptor = self._descriptor_for(first)
+        if descriptor is None:
+            return self._consume_unhandled_slash_command(text)
+        if descriptor.get("presentation") != "interactive":
+            return False
+        args = stripped[len(first) :].strip()
+        if args and self._invoke_command(str(descriptor["name"]), args):
+            self.input.set_value("")
+            self._notify_draft_change()
+            return True
+        return self._present_slash_command(first)
 
     def _consume_unhandled_slash_command(self, text: str) -> bool:
         """Intercept slash commands with no local or host action instead of sending them.
@@ -2089,7 +2199,8 @@ class MthComposer(ui.column):
             return False
         parts = stripped.split()
         first = parts[0]
-        if first in HOST_SLASH_COMMANDS:
+        descriptor = self._descriptor_for(first)
+        if descriptor is not None and descriptor.get("presentation") != "interactive":
             return False
         if first not in self.slash_commands and len(parts) != 1:
             return False
@@ -2100,9 +2211,10 @@ class MthComposer(ui.column):
         self.slash_popover.classes(add="hidden")
         self.skill_popover.classes(add="hidden")
         self.slash_container.classes(add="hidden")
-        if self._run_local_slash_command(cmd):
+        if self._present_slash_command(cmd):
             return
-        if cmd in HOST_SLASH_COMMANDS:
+        descriptor = self._descriptor_for(cmd)
+        if descriptor is not None and descriptor.get("presentation") != "interactive":
             self.input.set_value(cmd)
             self.submit()
             return
@@ -2183,9 +2295,7 @@ class MthComposer(ui.column):
         self.ref_popover.classes(add="hidden")
         self.slash_container.classes(add="hidden")
         self.hint_label.classes(add="hidden")
-        if self._run_local_slash_command(text.strip()):
-            return
-        if self._consume_unhandled_slash_command(text):
+        if self._dispatch_slash_command(text):
             return
         submitted_attachments = list(self.attachments)
         self.pending_submission = (text, submitted_attachments)
@@ -2590,7 +2700,7 @@ class MthComposer(ui.column):
 
             def _save() -> None:
                 obj = str(goal_input.value or "").strip()
-                if obj:
+                if obj and not self._invoke_command("goal", obj):
                     new_goal = MthGoalState(objective=obj, active=True, round_count=1)
                     self.set_goal(
                         new_goal,
@@ -2611,12 +2721,17 @@ class MthComposer(ui.column):
         dialog.open()
 
     def _clear_goal(self) -> None:
+        if self._invoke_command("goal", "clear"):
+            return
         cleared = MthGoalState()
         self.set_goal(cleared)
         if self.on_goal_change:
             self.on_goal_change(cleared)
 
     def _toggle_goal_pause(self) -> None:
+        verb = "resume" if self.goal.paused else "pause"
+        if self._invoke_command("goal", verb):
+            return
         updated = MthGoalState(
             objective=self.goal.objective,
             active=self.goal.active,
