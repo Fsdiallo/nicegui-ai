@@ -24,10 +24,10 @@ def test_apply_theme_mode_stamps_html_and_body() -> None:
     assert src.count("document.body.setAttribute('data-ds-dark-theme'") == 2
 
 
-def test_drawer_theme_change_routes_to_host_callback() -> None:
+def test_toggle_theme_routes_to_host_callback() -> None:
     seen: list[str] = []
     state = MthAppState(sessions=[MthSession(id="s1", title="Main")])
     with ui.column():
         app = MthApp(state=state, on_theme_change=seen.append)
-        app.session_drawer._handle_theme_change("light")
+        app.toggle_theme()
     assert seen == ["light"]
