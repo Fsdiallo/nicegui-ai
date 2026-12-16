@@ -94,6 +94,9 @@ class BaseStreamAdapter(ABC):
 
             case AgUiEventType.RUN_ERROR:
                 self.error = event.error or event.code or "Execution failed"
+                for tool in self.tool_calls:
+                    if tool.status == ToolStatus.EXECUTING:
+                        tool.status = ToolStatus.FAILED
 
     async def collect(self) -> list[AgUiEvent]:
         """Consume and collect all events into an in-memory list."""

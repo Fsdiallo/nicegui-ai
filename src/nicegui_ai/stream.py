@@ -104,6 +104,7 @@ class StreamBridge:
         except Exception as exc:
             if self.message is not None:
                 self.message.append_text(f"\n\n**Error**: {exc}")
+            self._finish_run(error=str(exc))
             raise
 
         finally:
@@ -137,21 +138,13 @@ class StreamBridge:
                     self.message.set_generating(True)
 
             case AgUiEventType.RUN_FINISHED:
-                if self.message is not None:
-                    self.message.set_generating(False)
-                if self.composer is not None:
-                    self.composer.set_running(False)
-                for handle in self._active_tasks.values():
-                    handle.complete()
-                self._active_tasks.clear()
+                self._finish_run()
 
             case AgUiEventType.RUN_ERROR:
+                err_msg = event.error or event.code or "Execution failed"
                 if self.message is not None:
-                    self.message.set_generating(False)
-                    err_msg = event.error or event.code or "Execution failed"
                     self.message.append_text(f"\n\n**Stream Error**: {err_msg}")
-                if self.composer is not None:
-                    self.composer.set_running(False)
+                self._finish_run(error=err_msg)
 
             # 2. Text Message
             case AgUiEventType.TEXT_MESSAGE_CONTENT | AgUiEventType.TEXT_MESSAGE_CHUNK:
@@ -248,3 +241,24 @@ class StreamBridge:
                             self.message.set_tokens(total_tokens)
                         if self.header is not None:
                             self.header.update_tokens(total_tokens)
+
+    def _finish_run(self, error: str | None = None) -> None:
+        """Settle every live surface when a run ends, however it ends.
+
+        Active background tasks complete on any terminal path. Tool cards
+        still executing fail only when the run errored. On a clean finish
+        they stay executing so the host can run the tool and resolve the
+        card itself, which is the flow the demo and examples already use.
+        Safe to call twice. A second call finds nothing left to settle.
+        """
+        if self.message is not None:
+            self.message.set_generating(False)
+        if self.composer is not None:
+            self.composer.set_running(False)
+        for handle in self._active_tasks.values():
+            handle.complete()
+        self._active_tasks.clear()
+        if error is not None:
+            for card in self._tool_cards.values():
+                if card.tool_call.status == ToolStatus.EXECUTING:
+                    card.fail(error)
