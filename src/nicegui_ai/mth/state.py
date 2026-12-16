@@ -436,9 +436,6 @@ class MthAppState:
         self.performance_mode: str = "detailed"  # detailed, compact
         self.coding_tools: bool = True
         self.active_view: str = "chat"  # chat, trajectory
-        self.connection_status: str = (
-            "connected"  # connected, reconnecting, disconnected
-        )
 
         # Composer & execution mode states
         self.current_model = current_model

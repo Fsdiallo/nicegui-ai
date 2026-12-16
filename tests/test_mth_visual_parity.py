@@ -2,7 +2,7 @@
 
 Each probe pins one rendered-surface verdict from the fresh re-capture:
 composer copy/chips, context-meter-at-zero, hero top-right chrome, sidebar
-density/pins/bottom entry, workspace display names, draft-row timestamps,
+density/pins/removed bottom footer, workspace display names, draft-row timestamps,
 the build-version chip, and the branded connection popup.
 """
 
@@ -83,8 +83,8 @@ def test_drawer_shows_build_version_without_workspace_counts() -> None:
     assert "Workspaces" in texts
 
 
-def test_drawer_bottom_entry_is_a_labeled_more_button() -> None:
-    """The bottom account/settings seat is a labeled 'More' button (DSH)."""
+def test_drawer_has_no_bottom_footer_more_button_or_status_dot() -> None:
+    """The redundant bottom footer is gone; the top More row carries navigation."""
     with ui.column():
         drawer = MthSessionDrawer(
             sessions=[MthSession(id="s0", title="Session 0")],
@@ -95,7 +95,21 @@ def test_drawer_bottom_entry_is_a_labeled_more_button() -> None:
         for button in drawer.descendants()
         if isinstance(button, ui.button) and "More" in _label_texts(button)
     ]
-    assert len(more_buttons) == 1
+    assert more_buttons == []
+    tooltips = [
+        str(descendant.text)
+        for descendant in drawer.descendants()
+        if isinstance(descendant, ui.label)
+    ]
+    assert "Settings & Shortcuts" not in tooltips
+    footer_dots = [
+        element
+        for element in drawer.descendants()
+        if isinstance(element, ui.element)
+        and "rounded-full" in element.classes
+        and "w-2" in element.classes
+    ]
+    assert footer_dots == []
 
 
 def test_drawer_nav_pin_unpins_panel_into_more_menu() -> None:

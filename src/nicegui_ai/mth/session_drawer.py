@@ -253,10 +253,8 @@ class MthSessionDrawer(ui.element):
         on_open_settings: Callable[[], Any] | None = None,
         on_open_shortcuts: Callable[[], Any] | None = None,
         on_navigate: Callable[[str], Any] | None = None,
-        on_theme_change: Callable[[str], Any] | None = None,
         on_list_dir: Callable[[str], Any] | None = None,
         on_create_dir: Callable[[str], Any] | None = None,
-        connection_status: str = "connected",
         capabilities: MthCapabilities | None = None,
         build_version: str | None = None,
     ) -> None:
@@ -279,10 +277,8 @@ class MthSessionDrawer(ui.element):
         self.on_open_settings = on_open_settings
         self.on_open_shortcuts = on_open_shortcuts
         self.on_navigate = on_navigate
-        self.on_theme_change = on_theme_change
         self.on_list_dir = on_list_dir
         self.on_create_dir = on_create_dir
-        self.connection_status = connection_status
         # None resolves the installed nicegui-ai build; '' hides the chip.
         self.build_version = (
             installed_build_version() if build_version is None else build_version
@@ -679,57 +675,6 @@ class MthSessionDrawer(ui.element):
             )
             self._render_sessions()
 
-        # 7. Single Bottom Footer (status + workspace + ... More menu)
-        with ui.row().classes(
-            "w-full items-center justify-start gap-2 pt-2 border-t mth-border-seam px-1"
-        ):
-            dot_color = (
-                "var(--mg-status-pass-fg)"
-                if self.connection_status == "connected"
-                else (
-                    "var(--mg-status-warn-fg)"
-                    if self.connection_status == "reconnecting"
-                    else "var(--mg-status-danger-fg)"
-                )
-            )
-            ui.element("div").classes("w-2 h-2 rounded-full shrink-0").style(
-                f"background: {dot_color};"
-            )
-
-            with (
-                ui.button(icon="more_horiz")
-                .props("dense flat no-caps size=sm")
-                .classes("mth-ink-secondary mth-row-hover shrink-0")
-                .tooltip("Settings & Shortcuts")
-            ):
-                ui.label("More").classes("text-xs font-medium")
-                with ui.menu().classes("mth-menu-surface p-1.5 text-xs min-w-[200px]"):
-                    ui.menu_item(
-                        "Settings",
-                        on_click=self._handle_settings,
-                    ).classes("mth-row-hover rounded-lg px-3 py-1.5 text-xs")
-                    if self.on_open_shortcuts is not None:
-                        ui.menu_item(
-                            "Keyboard Shortcuts",
-                            on_click=self._handle_shortcuts,
-                        ).classes("mth-row-hover rounded-lg px-3 py-1.5 text-xs")
-                    if self.on_theme_change is not None:
-                        ui.separator().classes("my-1 opacity-30")
-                        ui.label("Theme").classes(
-                            "text-[11px] font-semibold mth-ink-muted px-3 py-0.5"
-                        )
-                        for mode_val, mode_name in (
-                            ("dark", "Dark"),
-                            ("light", "Light"),
-                            ("system", "System"),
-                        ):
-                            ui.menu_item(
-                                mode_name,
-                                on_click=lambda m=mode_val: self._handle_theme_change(
-                                    m
-                                ),
-                            ).classes("mth-row-hover rounded-lg px-3 py-1 text-xs")
-
     @staticmethod
     def _bind_choice(fn: Callable[[str], Any], value: str) -> Callable[[], Any]:
         def _run() -> Any:
@@ -1110,10 +1055,6 @@ class MthSessionDrawer(ui.element):
         self._build_ui()
         if self.on_navigate:
             self.on_navigate(target)
-
-    def _handle_theme_change(self, mode: str) -> None:
-        if self.on_theme_change:
-            self.on_theme_change(mode)
 
     def set_active_view(self, view: str) -> None:
         """Update the highlighted sidebar navigation item in-place without destroying slots."""

@@ -427,13 +427,8 @@ class MthApp(ui.element):
                 on_open_settings=self.on_open_settings,
                 on_open_shortcuts=self.on_open_shortcuts,
                 on_navigate=self.on_navigate,
-                on_theme_change=(
-                    self.on_theme_change
-                    or (lambda m: self.apply_settings(theme_mode=m))
-                ),
                 on_list_dir=self.on_list_dir,
                 on_create_dir=self.on_create_dir,
-                connection_status=self.state.connection_status,
                 build_version=self.build_version,
             )
 
